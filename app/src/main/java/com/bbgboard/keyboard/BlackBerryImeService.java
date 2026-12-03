@@ -2653,6 +2653,8 @@ public class BlackBerryImeService extends InputMethodService implements BlackBer
                 composer().finish();   // commitText replaces the composing region
             }
         }
+        // When a mark snaps onto the previous word, add a trailing space so the user can keep typing.
+        boolean snapSpaceAfterPunct = false;
         if (SpaceBeforePunct.isMark(text) && keyboardPrefs.isRemoveSpaceBeforePunct()
                 && !passwordFieldActive && !numericFieldActive) {
             try {
@@ -2660,6 +2662,7 @@ public class BlackBerryImeService extends InputMethodService implements BlackBer
                 if (sel == null || sel.length() == 0) {
                     if (SpaceBeforePunct.canRemoveGeneral(textBefore(ic, 2))) {
                         ic.deleteSurroundingText(1, 0);
+                        snapSpaceAfterPunct = true;
                         invalidateTextCache();
                     }
                 }
@@ -2759,7 +2762,7 @@ public class BlackBerryImeService extends InputMethodService implements BlackBer
             learnEmailIfValid(prevWord);
         }
 
-        ic.commitText(text, 1);
+        ic.commitText(snapSpaceAfterPunct ? text + " " : text, snapSpaceAfterPunct ? 2 : 1);
         refreshPredictions();
     }
 
