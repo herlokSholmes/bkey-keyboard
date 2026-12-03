@@ -1520,6 +1520,7 @@ public class MainActivity extends Activity {
         if (KeyboardPreferences.LANG_ES.equals(code)) return tr("الإسبانية", "Spanish");
         if (KeyboardPreferences.LANG_HI.equals(code)) return tr("الهندية", "Hindi");
         if (KeyboardPreferences.LANG_FR.equals(code)) return tr("الفرنسية", "French");
+        if (KeyboardPreferences.LANG_DE.equals(code)) return tr("الألمانية", "German");
         if (KeyboardPreferences.LANG_UR.equals(code)) return tr("الأردية", "Urdu");
         if (KeyboardPreferences.LANG_ID.equals(code)) return tr("الإندونيسية", "Indonesian");
         if (KeyboardPreferences.LANG_BN.equals(code)) return tr("البنغالية", "Bangla");
@@ -1606,6 +1607,24 @@ public class MainActivity extends Activity {
                     idx -> prefs.setFrenchLayout(idx)));
             parent.addView(frCard);
         }
+        if (KeyboardPreferences.LANG_DE.equals(code) && enabled.contains(code)) {
+            // Shown only while German is on, right under its switch.
+            LinearLayout deCard = createGroupedWhiteCard();
+            deCard.setPadding(dp(16), dp(14), dp(16), dp(14));
+            TextView deHeader = new TextView(this);
+            deHeader.setText(tr("تخطيط لوحة الألمانية:", "German keyboard layout:"));
+            deHeader.setTextColor(Color.parseColor(dm("#111827")));
+            deHeader.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f);
+            deHeader.setTypeface(Typeface.DEFAULT_BOLD);
+            deHeader.setPadding(0, 0, 0, dp(8));
+            deCard.addView(deHeader);
+            deCard.addView(createExclusiveRadioList(
+                    tr(new String[]{"QWERTZ (ألمانيا والنمسا وسويسرا)", "QWERTY"},
+                            new String[]{"QWERTZ (Germany, Austria, Switzerland)", "QWERTY"}),
+                    prefs.getGermanLayout(),
+                    idx -> prefs.setGermanLayout(idx)));
+            parent.addView(deCard);
+        }
         if (KeyboardPreferences.LANG_BN.equals(code) && enabled.contains(code)) {
             // Shown only while Bangla is on, right under its switch.
             LinearLayout bnCard = createGroupedWhiteCard();
@@ -1681,6 +1700,7 @@ public class MainActivity extends Activity {
                 "HN", "PY", "SV", "NI", "CR", "PA", "UY", "PR", "GQ").contains(c)) return KeyboardPreferences.LANG_ES;
         if (java.util.Arrays.asList("FR", "BE", "LU", "MC", "SN", "CI", "CM", "CD", "ML", "BF", "NE", "TG",
                 "BJ", "GN", "GA", "CG", "MG", "HT").contains(c)) return KeyboardPreferences.LANG_FR;
+        if (java.util.Arrays.asList("DE", "AT", "CH", "DK", "NO", "SE", "FI").contains(c)) return KeyboardPreferences.LANG_DE;
         if ("IN".equals(c)) return KeyboardPreferences.LANG_HI;
         if ("PK".equals(c)) return KeyboardPreferences.LANG_UR;
         if ("ID".equals(c)) return KeyboardPreferences.LANG_ID;

@@ -474,6 +474,7 @@ public class BlackBerryImeService extends InputMethodService implements BlackBer
         if (KeyboardPreferences.LANG_HI.equals(code)) return HindiUi.EMOJI_CATEGORIES;
         if (KeyboardPreferences.LANG_UR.equals(code)) return UrduUi.EMOJI_CATEGORIES;
         if (KeyboardPreferences.LANG_FR.equals(code)) return FrenchUi.EMOJI_CATEGORIES;
+        if (KeyboardPreferences.LANG_DE.equals(code)) return GermanUi.EMOJI_CATEGORIES;
         if (KeyboardPreferences.LANG_ID.equals(code)) return IndonesianUi.EMOJI_CATEGORIES;
         if (KeyboardPreferences.LANG_PT.equals(code)) return PortugueseUi.EMOJI_CATEGORIES;
         if (KeyboardPreferences.LANG_PT_BR.equals(code)) return PortugueseUi.EMOJI_CATEGORIES_BRAZIL;
@@ -1104,6 +1105,7 @@ public class BlackBerryImeService extends InputMethodService implements BlackBer
         voice().toggle(KeyboardPreferences.LANG_AR.equals(voiceLang) ? "ar-SA"
                 : KeyboardPreferences.LANG_ES.equals(voiceLang) ? "es-ES"
                 : KeyboardPreferences.LANG_FR.equals(voiceLang) ? "fr-FR"
+                : KeyboardPreferences.LANG_DE.equals(voiceLang) ? "de-DE"
                 : KeyboardPreferences.LANG_HI.equals(voiceLang) ? "hi-IN"
                 : KeyboardPreferences.LANG_UR.equals(voiceLang) ? "ur-PK"
                 : KeyboardPreferences.LANG_ID.equals(voiceLang) ? "id-ID"
@@ -2182,6 +2184,7 @@ public class BlackBerryImeService extends InputMethodService implements BlackBer
         if (KeyboardPreferences.LANG_HI.equals(code)) return HindiUi.get(en);
         if (KeyboardPreferences.LANG_UR.equals(code)) return UrduUi.get(en);
         if (KeyboardPreferences.LANG_FR.equals(code)) return FrenchUi.get(en);
+        if (KeyboardPreferences.LANG_DE.equals(code)) return GermanUi.get(en);
         if (KeyboardPreferences.LANG_ID.equals(code)) return IndonesianUi.get(en);
         if (KeyboardPreferences.LANG_PT.equals(code)) return PortugueseUi.get(en, false);
         if (KeyboardPreferences.LANG_PT_BR.equals(code)) return PortugueseUi.get(en, true);

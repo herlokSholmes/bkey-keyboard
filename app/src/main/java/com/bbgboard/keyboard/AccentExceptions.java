@@ -216,8 +216,47 @@ final class AccentExceptions {
             "vandalise varies veloute verrouilles verses volatilises voues "
     };
 
+    // German: unaccented forms (ä ö ü -> a o u) that are real words of their own ("fuhrer",
+    // "maus", "buch"), so accent restoration never changes them. Same rule as ES and FR, built
+    // from the bundled German dictionary: listed when both the accented and the bare form exist.
+    private static final String[] DE = {
+            "abfallen acker ah alter altere andere andern anfange anfangen anhalt apfel ara armer ",
+            "auftragen ausdrucken ausfallen ausgedruckt ausgelost ausgezahlt auszahlung bader bah ballen ",
+            "bande banden banken bar beitragen bekamen beschworen bestanden betrage betragen betrugen ",
+            "bewahren bewahrt bewahrte bewahrung blast blatter blocken blute bluten boden bogen boll bos ",
+            "bose brachte brauche brauchte brauchten briefkasten bruck bruckner bruder brunn bucher ",
+            "buchner bunde burgen burger bussen damon dampfen dampfer drangen druck drucke drucken ",
+            "drucker druckt dummer dunn durfte durften eintragen erfahrt erhalt erloschen ertrage ",
+            "ertragen faden fahre fahren fahrt falle fallen fallt falschen fand fanden fangt farben ",
+            "flache flachen flughafen fordern fordert forderte forderung forderungen forster fragebogen ",
+            "fuge fugen fuhr fuhren fuller fur further fusse futtern gabe gange ganze garten gedruckt ",
+            "gefalle gefordert geforderte geforderten generale genutzt geraten gesunder getauscht gewahrt ",
+            "gewohnt gezahlt glaser glatten gluck graben grosse grossen grosser grunde gruner gruss ",
+            "gunter gunther gute guter ha hafen hah halt handel hang harte harter hat hatt hatte hatten ",
+            "hattest hattet haufen hauser hocke hofe hohe hohen hoher hohle hohlen holle horst hort ",
+            "horten junger kalte kalter kamen kampf kasten kaufe kindergarten klaren kloster kluger ko ",
+            "koche kohler konnen konnt konnte konnten konntest kramer kronen kruger kuchen kuhn kummer ",
+            "kur kurze kurzen kurzer kuss laden lage lagen lange langen langer lasst laufe laufen lauft ",
+            "lauten lautet lohne lohnen lose losen lost losung low lucke lugner machte machten madchen ",
+            "mangel manner mantel mar maria massig mochte mochten mose muller munchen munster musse ",
+            "mussen musst musste mussten musstest mutter nagel nahe nahen naher nasse no note noten ",
+            "nutzen nutzt ode ofen oh ohm ol ole oo or osterreich parfum passe passen plane planen platze ",
+            "platzen popular qualen rachen range rat rate raum regular rohre rohren rom ruben ruck russel ",
+            "sage sagen sahen sale saure sauren schaden schalen scham scharfe scharfen scharfer schlaft ",
+            "schlage schlagen schlager schlagt schlosser schon schone schonen schranke schranken schuler ",
+            "schutz schutze schwache schwachen schwacher schwor schwul spaten spule spulen spuren stamme ",
+            "stammen stande standen starke starken starker statten stocken store strange stuck stunde ",
+            "stunden stutzen sud taler tanze tate taten tausche tauschen tauscht tochter tone tote toten ",
+            "trage tragt traum tur ub uber unterhalt vater verbunden verkaufe verrat verstossen vertrage ",
+            "vertragen vertraglich vogel volker vorschlagen vortragen wahl wahlen wahre wahren wahrend ",
+            "wahrung walzen war ware waren warme warmen warmer wars warst wart wasche wunsch wurd wurde ",
+            "wurden wurdest wusste wussten wusstest zahl zahle zahlen zahlenden zahlt zahlte zahlten ",
+            "zahlung zuge zurich zuruck zusammenhalt zustande zwangen "
+    };
+
     private static final Set<String> ES_SET = build(ES);
     private static final Set<String> FR_SET = build(FR);
+    private static final Set<String> DE_SET = build(DE);
 
     private static Set<String> build(String[] data) {
         Set<String> s = new HashSet<>();
@@ -235,11 +274,19 @@ final class AccentExceptions {
         return FR_SET.contains(bare);
     }
 
+    static boolean isRealGerman(String bare) {
+        return DE_SET.contains(bare);
+    }
+
     static Set<String> spanish() {
         return Collections.unmodifiableSet(ES_SET);
     }
 
     static Set<String> french() {
         return Collections.unmodifiableSet(FR_SET);
+    }
+
+    static Set<String> german() {
+        return Collections.unmodifiableSet(DE_SET);
     }
 }

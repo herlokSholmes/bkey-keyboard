@@ -104,6 +104,9 @@ public class BlackBerryKeyboardView extends View {
     // Bangla: typed phonetically on the same plain Latin QWERTY as English (the service maps the
     // Latin letters to Bangla), so it only needs its own label, digits and danda.
     private boolean isBangla = false;
+    // German: QWERTZ by default (Z/Y swapped vs QWERTY, own Ö/Ä/ß keys); the isGermanQwertz
+    // pref can fall back to plain QWERTY, like the French AZERTY/QWERTY choice.
+    private boolean isGerman = false;
     // The single source of truth for which language is active; isArabic above is just
     // "== LANG_AR", kept as its own field since almost all RTL/UI logic already keys off it.
     private String currentLangCode = KeyboardPreferences.LANG_AR;
@@ -1456,6 +1459,8 @@ public class BlackBerryKeyboardView extends View {
                 rows.addAll(buildHindiInscriptRows());
             } else if (isUrdu) {
                 rows.addAll(buildUrduRows());
+            } else if (KeyboardPreferences.LANG_DE.equals(currentLangCode) && prefs.isGermanQwertz()) {
+                rows.addAll(buildGermanQwertzRows());
             } else if (KeyboardPreferences.LANG_FR.equals(currentLangCode) && prefs.isFrenchAzerty()) {
                 rows.addAll(buildFrenchAzertyRows());
             } else {
@@ -1591,11 +1596,21 @@ public class BlackBerryKeyboardView extends View {
         PORTUGUESE_ALTS.put("c", "ç");
     }
 
+    // German: its own umlauts only. Ö and Ä have dedicated keys on the QWERTZ layout, so the
+    // long-presses cover O→ö, U→ü, plus ß from S (the only ß key on the QWERTY fallback layout).
+    private static final Map<String, String> GERMAN_ALTS = new HashMap<>();
+    static {
+        GERMAN_ALTS.put("o", "ö");
+        GERMAN_ALTS.put("u", "ü");
+        GERMAN_ALTS.put("s", "ß");
+    }
+
     private List<String> latinAlts(String letter, List<String> raw) {
         boolean french = KeyboardPreferences.LANG_FR.equals(currentLangCode);
         boolean portuguese = KeyboardPreferences.LANG_PT.equals(currentLangCode)
                 || KeyboardPreferences.LANG_PT_BR.equals(currentLangCode);
-        boolean spanish = KeyboardPreferences.LANG_ES.equals(currentLangCode) || french || portuguese;
+        boolean german = KeyboardPreferences.LANG_DE.equals(currentLangCode);
+        boolean spanish = KeyboardPreferences.LANG_ES.equals(currentLangCode) || french || portuguese || german;
         boolean shifted = isShift || isCapsLock;
         // English: lowercase keys long-press to their capital only; the numbers show up only
         // while Shift/Caps is on.
@@ -1613,7 +1628,7 @@ public class BlackBerryKeyboardView extends View {
             out.add(a);
         }
         if (spanish) {
-            String fr = (french ? FRENCH_ALTS : portuguese ? PORTUGUESE_ALTS : SPANISH_ALTS).get(letter.toLowerCase(Locale.ROOT));
+            String fr = (french ? FRENCH_ALTS : portuguese ? PORTUGUESE_ALTS : german ? GERMAN_ALTS : SPANISH_ALTS).get(letter.toLowerCase(Locale.ROOT));
             if (fr != null) {
                 boolean up = isShift || isCapsLock;
                 for (String f : fr.split(",")) out.add(up ? f.toUpperCase(Locale.ROOT) : f);
@@ -1810,6 +1825,38 @@ public class BlackBerryKeyboardView extends View {
         }
         row3.add(new KeyDef("'", "", Arrays.asList("’", "\"")));
         row3.add(new KeyDef("⌫", "", Collections.<String>emptyList(), KeyType.BACKSPACE, 1.2f));
+        return Arrays.asList(row1, row2, row3);
+    }
+
+    /** German QWERTZ (DIN 21375): Z and Y are swapped against QWERTY, and the middle row ends
+     *  with dedicated Ö and Ä keys. ß gets its own key at the Z position on the bottom row;
+     *  umlauts also reach as long-presses from O and U. Digits on the top row by position, as
+     *  with AZERTY. */
+    private List<List<KeyDef>> buildGermanQwertzRows() {
+        String top = "QWERTZUIOP";
+        String digits = "1234567890";
+        List<KeyDef> row1 = new ArrayList<>();
+        for (int i = 0; i < top.length(); i++) {
+            String l = String.valueOf(top.charAt(i));
+            row1.add(new KeyDef(getTypedEnglishChar(l), "",
+                    latinAlts(l, Collections.singletonList(String.valueOf(digits.charAt(i))))));
+        }
+        List<KeyDef> row2 = new ArrayList<>();
+        for (char c : "ASDFGHJKL".toCharArray()) {
+            String l = String.valueOf(c);
+            row2.add(new KeyDef(getTypedEnglishChar(l), "", latinAlts(l, Collections.<String>emptyList())));
+        }
+        // Ö and Ä get their own keys at the end of the middle row.
+        row2.add(new KeyDef(getTypedEnglishChar("Ö"), "", latinAlts("Ö", Collections.<String>emptyList())));
+        row2.add(new KeyDef(getTypedEnglishChar("Ä"), "", latinAlts("Ä", Collections.<String>emptyList())));
+        List<KeyDef> row3 = new ArrayList<>();
+        row3.add(new KeyDef("⬆", "", Collections.<String>emptyList(), KeyType.SHIFT, 1.35f));
+        // ß sits where QWERTY has Z.
+        for (char c : "ßYXCVBNM".toCharArray()) {
+            String l = String.valueOf(c);
+            row3.add(new KeyDef(getTypedEnglishChar(l), "", latinAlts(l, Collections.<String>emptyList())));
+        }
+        row3.add(new KeyDef("⌫", "", Collections.<String>emptyList(), KeyType.BACKSPACE, 1.35f));
         return Arrays.asList(row1, row2, row3);
     }
 
@@ -2961,6 +3008,7 @@ public class BlackBerryKeyboardView extends View {
         isHindi = KeyboardPreferences.LANG_HI.equals(code);
         isUrdu = KeyboardPreferences.LANG_UR.equals(code);
         isBangla = KeyboardPreferences.LANG_BN.equals(code);
+        isGerman = KeyboardPreferences.LANG_DE.equals(code);
     }
 
     private void toggleLanguage() {

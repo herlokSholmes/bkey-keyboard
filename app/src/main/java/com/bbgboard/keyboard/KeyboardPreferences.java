@@ -51,6 +51,7 @@ public class KeyboardPreferences {
     public static final String LANG_ES = "es";
     public static final String LANG_HI = "hi";
     public static final String LANG_FR = "fr";
+    public static final String LANG_DE = "de";
     public static final String LANG_UR = "ur";
     public static final String LANG_ID = "id";
     public static final String LANG_BN = "bn";
@@ -58,7 +59,7 @@ public class KeyboardPreferences {
     public static final String LANG_PT = "pt";
     public static final String LANG_PT_BR = "pt_br";
     // Every language the keyboard knows how to type in, in the order they're offered in settings.
-    public static final String[] ALL_LANGUAGES = {LANG_AR, LANG_EN, LANG_ES, LANG_HI, LANG_FR, LANG_UR, LANG_ID, LANG_BN, LANG_PT, LANG_PT_BR};
+    public static final String[] ALL_LANGUAGES = {LANG_AR, LANG_EN, LANG_ES, LANG_HI, LANG_FR, LANG_DE, LANG_UR, LANG_ID, LANG_BN, LANG_PT, LANG_PT_BR};
 
     public static final int SWIPE_SOUND_BB_AIR_FLICK = 0;
     public static final int SWIPE_SOUND_VELVET_BRUSH = 1;
@@ -912,6 +913,23 @@ public class KeyboardPreferences {
 
     public boolean isFrenchAzerty() {
         return getFrenchLayout() == FR_LAYOUT_AZERTY;
+    }
+
+    public static final int DE_LAYOUT_QWERTZ = 0;
+    public static final int DE_LAYOUT_QWERTY = 1;
+
+    /** German key layout. QWERTZ, the standard layout for Germany, Austria and Switzerland,
+     *  unless the user picks QWERTY (some users learned typing on QWERTY boards). */
+    public int getGermanLayout() {
+        return prefs.getInt("german_layout", DE_LAYOUT_QWERTZ);
+    }
+
+    public void setGermanLayout(int layout) {
+        prefs.edit().putInt("german_layout", layout == DE_LAYOUT_QWERTY ? DE_LAYOUT_QWERTY : DE_LAYOUT_QWERTZ).apply();
+    }
+
+    public boolean isGermanQwertz() {
+        return getGermanLayout() == DE_LAYOUT_QWERTZ;
     }
 
     /** Bangla key layout: 0 = phonetic (default), 1 = BSTI Mobile (BDS 1738:2018). */
