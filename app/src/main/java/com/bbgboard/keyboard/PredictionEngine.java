@@ -1079,9 +1079,53 @@ public class PredictionEngine {
                 return out;
             }
         }
+        Map<String, Integer> scored = buildScored(prefix, lastWord, lastCompletedWord2Raw, isArabic);
+
+        if (!prefix.isEmpty()) {
+            String prefixLower = fold(prefix);
+            boolean hadCompletions = !scored.isEmpty();
+            if (scored.isEmpty() && prefixLower.length() >= 3) {
+                java.util.TreeMap<String, List<String>> baseByFold = isArabic ? baseArByFold : currentLatinByFold();
+                Map<String, Integer> baseWords = isArabic ? baseArWords : currentLatinWords();
+                if (!personalOff()) collectNearMissCandidates(prefixLower, learnedByFold, learnedWords, scored, 30, !isArabic);
+                if (scored.isEmpty()) {
+                    collectNearMissCandidates(prefixLower, baseByFold, baseWords, scored, 1);
+                }
+            }
+
+            List<String> sorted = sortKeysByScoreDesc(scored);
+
+            List<String> ordered = new ArrayList<>();
+            String prefixFolded = fold(prefix);
+            if (!sorted.isEmpty()) ordered.add(sorted.get(0));
+
+            if (hadCompletions) {
+                String fix = findInlineFix(prefix, prefixLower, isArabic);
+                if (fix != null && (ordered.isEmpty() || !fold(fix).equals(fold(ordered.get(0))))) {
+                    ordered.add(fix);
+                }
+            }
+            boolean prefixIsTop = !sorted.isEmpty() && fold(sorted.get(0)).equals(prefixFolded);
+            if (!prefixIsTop) ordered.add(prefix);
+            for (int i = 1; i < sorted.size() && ordered.size() < 3; i++) {
+                String w = sorted.get(i);
+                if (!fold(w).equals(prefixFolded)) ordered.add(w);
+            }
+            if (ordered.isEmpty()) ordered.add(prefix);
+            return formatToThreeSlots(ordered, isArabic);
+        }
+
+        List<String> sorted = sortKeysByScoreDesc(scored);
+        return formatToThreeSlots(sorted, isArabic);
+    }
+
+    /** Core scoring for one word: the "scored" map of candidate completions (a prefix is being
+     *  typed) or of next words (the previous word is complete). Shared by getThreeSuggestions and
+     *  getAnchoredSuggestions. Excludes the last-resort near-miss fallback (getThreeSuggestions
+     *  adds that on top) and all 3-slot formatting. */
+    private Map<String, Integer> buildScored(String prefix, String lastWord, String lastCompletedWord2Raw, boolean isArabic) {
         Map<String, Integer> baseWords = isArabic ? baseArWords : currentLatinWords();
         Map<String, Map<String, Integer>> baseBigrams = isArabic ? baseArBigrams : currentLatinBigrams();
-
         final Map<String, Integer> scored = new HashMap<>();
 
         if (!prefix.isEmpty()) {
@@ -1151,35 +1195,6 @@ public class PredictionEngine {
                 }
                 if (!extra.isEmpty()) addTopBaseCandidates(extra, baseWords, scored);
             }
-
-            boolean hadCompletions = !scored.isEmpty();
-            if (scored.isEmpty() && prefixLower.length() >= 3) {
-                if (!personalOff()) collectNearMissCandidates(prefixLower, learnedByFold, learnedWords, scored, 30, !isArabic);
-                if (scored.isEmpty()) {
-                    collectNearMissCandidates(prefixLower, baseByFold, baseWords, scored, 1);
-                }
-            }
-
-            List<String> sorted = sortKeysByScoreDesc(scored);
-
-            List<String> ordered = new ArrayList<>();
-            String prefixFolded = fold(prefix);
-            if (!sorted.isEmpty()) ordered.add(sorted.get(0));
-
-            if (hadCompletions) {
-                String fix = findInlineFix(prefix, prefixLower, isArabic);
-                if (fix != null && (ordered.isEmpty() || !fold(fix).equals(fold(ordered.get(0))))) {
-                    ordered.add(fix);
-                }
-            }
-            boolean prefixIsTop = !sorted.isEmpty() && fold(sorted.get(0)).equals(prefixFolded);
-            if (!prefixIsTop) ordered.add(prefix);
-            for (int i = 1; i < sorted.size() && ordered.size() < 3; i++) {
-                String w = sorted.get(i);
-                if (!fold(w).equals(prefixFolded)) ordered.add(w);
-            }
-            if (ordered.isEmpty()) ordered.add(prefix);
-            return formatToThreeSlots(ordered, isArabic);
         } else if (!lastWord.isEmpty() && keyboardPrefs.isNextWordPredictionEnabled()) {
             String prevKey = fold(lastWord);
             String lastWord2 = normalize(lastCompletedWord2Raw);
@@ -1238,12 +1253,29 @@ public class PredictionEngine {
                     }
                 }
             }
-
-            List<String> sorted = sortKeysByScoreDesc(scored);
-            return formatToThreeSlots(sorted, isArabic);
         }
 
-        return formatToThreeSlots(Collections.<String>emptyList(), isArabic);
+        return scored;
+    }
+
+    /** The top N candidate words for the current prefix (or next word), ranked by score, for the
+     *  on-key Z10-style completion display. No 3-slot padding, no inline fix, no "the prefix itself":
+     *  just the best completions, so the view can anchor each one on its next letter's key. */
+    public synchronized List<String> getAnchoredSuggestions(String currentPrefixRaw, String lastCompletedWordRaw, String lastCompletedWord2Raw, boolean isArabic, int count) {
+        if (!ready || count <= 0) return new ArrayList<>();
+        if (dirty) { loadFromPrefs(); dirty = false; }
+        String prefix = normalize(currentPrefixRaw);
+        String lastWord = normalize(lastCompletedWordRaw);
+        Map<String, Integer> scored = buildScored(prefix, lastWord, lastCompletedWord2Raw, isArabic);
+        List<String> sorted = sortKeysByScoreDesc(scored);
+        List<String> out = new ArrayList<>();
+        for (int i = 0; i < sorted.size() && out.size() < count; i++) {
+            String w = sorted.get(i);
+            if (w == null || w.isEmpty()) continue;
+            if (!prefix.isEmpty() && fold(w).equals(fold(prefix))) continue;
+            out.add(w);
+        }
+        return out;
     }
 
     private void addTopBaseCandidates(Collection<List<String>> groups, Map<String, Integer> baseWords, Map<String, Integer> scored) {

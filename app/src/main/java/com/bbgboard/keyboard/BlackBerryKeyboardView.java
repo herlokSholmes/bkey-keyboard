@@ -134,6 +134,8 @@ public class BlackBerryKeyboardView extends View {
 
     private final RectF micButtonRect = new RectF();
     private boolean micButtonPressed = false;
+    private final RectF emojiButtonRect = new RectF();
+    private boolean emojiButtonPressed = false;
     private boolean voiceEnabled = true;
     private boolean voiceListening = false;
     private float voiceLevelTarget = 0f;
@@ -286,9 +288,18 @@ public class BlackBerryKeyboardView extends View {
     // last told us about (the in-progress word) is what we use to find each completion's next
     // letter.
     private String predictionAnchorPrefix = "";
-    private final KeyDef[] anchorKeys = new KeyDef[3];
-    private final String[] anchorWords = new String[3];
+    private List<String> anchoredWords = Collections.emptyList();
+    private List<String> anchorSource = Collections.emptyList();
+    private final List<KeyDef> anchorKeys = new ArrayList<>();
     private final RectF anchoredChipRect = new RectF();
+    private final RectF anchoredMeasureRect = new RectF();
+    private final List<RectF> anchoredDrawRects = new ArrayList<>();
+    // The completion just used via a swipe-up: it fades out while floating up above its key.
+    private String anchoredFadeWord = null;
+    private float anchoredFadeCx = 0f;
+    private float anchoredFadeCy = 0f;
+    private long anchoredFadeStart = 0L;
+    private static final long ANCHORED_FADE_MS = 240L;
 
     private KeyDef bounceKey = null;
     private long bounceStartTime = 0L;
@@ -1302,31 +1313,38 @@ public class BlackBerryKeyboardView extends View {
         recomputeAnchors();
     }
 
-    /** Recompute, for each suggestion slot, the key of that completion's next letter (the
-     *  letter right after the typed prefix). A higher-ranked completion wins a key; a lower
-     *  one that would anchor to the same key is left unanchored. */
+    /** The ranked top-N completions for the current word, in order of decreasing probability
+     *  (the service passes them already cased for the typed prefix). Each is anchored on the key
+     *  of its next letter; only the higher-ranked of two completions that want the same key is
+     *  kept, and lower-ranked ones whose drawn area overlaps an already placed one are dropped. */
+    public void setAnchoredSuggestions(List<String> words) {
+        anchoredWords = (words != null) ? words : Collections.emptyList();
+        recomputeAnchors();
+        invalidate();
+    }
+
+    /** Recompute, for every ranked completion, the key of that completion's next letter (the
+     *  letter right after the typed prefix). A higher-ranked completion wins a key; a lower one
+     *  that would anchor to the same key is left unanchored. anchorKeys stays parallel to
+     *  anchorSource (the list each index is a completion of). */
     private void recomputeAnchors() {
-        for (int i = 0; i < 3; i++) {
-            anchorKeys[i] = null;
-            anchorWords[i] = null;
-        }
-        if (suggestions == null) return;
+        anchorKeys.clear();
+        List<String> source = (anchoredWords != null && !anchoredWords.isEmpty()) ? anchoredWords : suggestions;
+        anchorSource = (source != null) ? source : Collections.emptyList();
+        if (source == null) return;
         int plen = predictionAnchorPrefix.length();
-        KeyDef[] seen = new KeyDef[3];
-        int seenCount = 0;
-        for (int i = 0; i < suggestions.size() && i < 3; i++) {
-            String w = suggestions.get(i);
-            if (w == null || w.isEmpty() || w.length() <= plen) continue;
+        List<String> seenLetters = new ArrayList<>();
+        for (String w : source) {
+            if (w == null || w.isEmpty() || w.length() <= plen) { anchorKeys.add(null); continue; }
             KeyDef k = findKeyByLetter(String.valueOf(w.charAt(plen)));
-            if (k == null) continue;
+            if (k == null) { anchorKeys.add(null); continue; }
             boolean dup = false;
-            for (int j = 0; j < seenCount; j++) {
-                if (seen[j] == k) { dup = true; break; }
+            for (String s : seenLetters) {
+                if (s.equalsIgnoreCase(k.main)) { dup = true; break; }
             }
-            if (dup) continue;
-            seen[seenCount++] = k;
-            anchorKeys[i] = k;
-            anchorWords[i] = w;
+            if (dup) { anchorKeys.add(null); continue; }
+            seenLetters.add(k.main);
+            anchorKeys.add(k);
         }
     }
 
@@ -1348,12 +1366,13 @@ public class BlackBerryKeyboardView extends View {
      *  that is not the same instance as the one in rows. */
     private String findAnchoredWordForKey(KeyDef key) {
         if (key == null || key.type != KeyType.CHAR || key.main == null) return null;
-        for (int i = 0; i < 3; i++) {
-            if (anchorKeys[i] != null && anchorKeys[i].main != null
-                    && anchorKeys[i].main.equalsIgnoreCase(key.main)
-                    && anchorWords[i] != null && !anchorWords[i].isEmpty()) {
-                return anchorWords[i];
-            }
+        int n = anchorKeys.size();
+        for (int i = 0; i < n; i++) {
+            KeyDef k = anchorKeys.get(i);
+            if (k == null || k.main == null) continue;
+            if (!k.main.equalsIgnoreCase(key.main)) continue;
+            String w = (i < anchorSource.size()) ? anchorSource.get(i) : null;
+            if (w != null && !w.isEmpty()) return w;
         }
         return null;
     }
@@ -1365,22 +1384,40 @@ public class BlackBerryKeyboardView extends View {
         return middleIconType == 0 && !isSymbols && !toolbarIdleMode;
     }
 
-    /** Draw each anchored completion as a small chip on the upper part of its key, centered on
-     *  the key's letter (Z10 style). Called after the keys are drawn so the chips sit on top.
-     *  recomputeAnchors already guarantees at most one completion per key, so two completions
-     *  never share the same next letter. */
+    /** Draw each anchored completion as floating text on the upper part of its key, centered on
+     *  the key's letter (Z10 style), with a transparent background. Called after the keys are
+     *  drawn so the words sit on top. recomputeAnchors already keeps at most one completion per
+     *  key; here, a completion whose drawn area overlaps an already placed (higher-ranked) one is
+     *  dropped, so the lower-probability word disappears instead of the two running together. */
     private void drawAnchoredCompletions(Canvas canvas) {
         if (!anchoredWordMode()) return;
-        for (int i = 0; i < 3; i++) {
-            if (anchorKeys[i] == null) continue;
-            drawAnchoredCompletion(canvas, anchorKeys[i], anchorWords[i]);
+        anchoredDrawRects.clear();
+        int n = anchorKeys.size();
+        for (int i = 0; i < n; i++) {
+            KeyDef key = anchorKeys.get(i);
+            if (key == null) continue;
+            String word = (i < anchorSource.size()) ? anchorSource.get(i) : null;
+            if (word == null || word.isEmpty()) continue;
+            // The just-used word is drawn by drawAnchoredFade (fading + floating up), so skip it
+            // here to avoid drawing it twice.
+            if (anchoredFadeWord != null && word.equals(anchoredFadeWord)) continue;
+            if (!computeAnchoredRect(key, word, anchoredMeasureRect)) continue;
+            // The higher-ranked (earlier) completion wins: if this one's area overlaps an
+            // already placed completion, drop it -- it is the lower-probability one.
+            boolean overlaps = false;
+            for (int j = 0; j < anchoredDrawRects.size(); j++) {
+                if (RectF.intersects(anchoredMeasureRect, anchoredDrawRects.get(j))) { overlaps = true; break; }
+            }
+            if (overlaps) continue;
+            anchoredDrawRects.add(new RectF(anchoredMeasureRect));
+            drawAnchoredCompletion(canvas, key, word);
         }
     }
 
-    /** Draw one completion chip on the upper part of a key, centered on the key's letter and
-     *  clamped so the chip stays on the keyboard. */
-    private void drawAnchoredCompletion(Canvas canvas, KeyDef key, String word) {
-        if (key == null || key.rect.isEmpty() || word == null || word.isEmpty()) return;
+    /** The area a completion would occupy on the upper part of its key (centered on the letter,
+     *  clamped to the keyboard). Returns false when the key or word is unusable. */
+    private boolean computeAnchoredRect(KeyDef key, String word, RectF out) {
+        if (key == null || key.rect.isEmpty() || word == null || word.isEmpty()) return false;
         RectF kr = key.rect;
         Paint textPaint = sugTextPaint;
         float padH = 9f * density;
@@ -1392,19 +1429,89 @@ public class BlackBerryKeyboardView extends View {
         float edge = 3f * density;
         float cx = Math.max(edge + chipW / 2f, Math.min(getWidth() - edge - chipW / 2f, kr.centerX()));
         float cy = kr.top + 2f * density + chipH / 2f;
-        RectF chipRect = anchoredChipRect;
-        chipRect.set(cx - chipW / 2f, cy - chipH / 2f, cx + chipW / 2f, cy + chipH / 2f);
-        float radius = chipH / 2f;
-        shotChipFill.setStyle(Paint.Style.FILL);
-        shotChipFill.setColor(keySpecialBgPaint.getColor());
-        canvas.drawRoundRect(chipRect, radius, radius, shotChipFill);
-        shotChipStroke.setStyle(Paint.Style.STROKE);
-        shotChipStroke.setStrokeWidth(1f * density);
-        shotChipStroke.setColor(getKeyOutlineColor());
-        shotChipStroke.setAlpha(140);
-        canvas.drawRoundRect(chipRect, radius, radius, shotChipStroke);
+        out.set(cx - chipW / 2f, cy - chipH / 2f, cx + chipW / 2f, cy + chipH / 2f);
+        return true;
+    }
+
+    /** Draw one completion as floating text (transparent background, a soft drop shadow so it
+     *  reads as sitting above the key) on the upper part of a key, centered on the key's letter
+     *  and clamped so it stays on the keyboard. The text uses the theme's suggestion color
+     *  (sugTextPaint), so it switches to dark on a light theme and stays light on a dark one. */
+    private void drawAnchoredCompletion(Canvas canvas, KeyDef key, String word) {
+        if (key == null || key.rect.isEmpty() || word == null || word.isEmpty()) return;
+        RectF kr = key.rect;
+        Paint textPaint = sugTextPaint;
+        textPaint.setColor(sugTextPaint.getColor());
+        float padH = 9f * density;
+        float chipH = Math.min(kr.height() * 0.46f, 25f * density);
+        float maxW = getWidth() - 6f * density;
+        String shown = ellipsizeWord(word, maxW - 2f * padH, textPaint);
+        float chipW = textPaint.measureText(shown) + 2f * padH;
+        float edge = 3f * density;
+        float cx = Math.max(edge + chipW / 2f, Math.min(getWidth() - edge - chipW / 2f, kr.centerX()));
+        float cy = kr.top + 2f * density + chipH / 2f;
+        textPaint.setShadowLayer(3f * density, 0f, 1f * density, Color.argb(150, 0, 0, 0));
         float textY = cy - (textPaint.descent() + textPaint.ascent()) / 2f;
         canvas.drawText(shown, cx, textY, textPaint);
+        textPaint.setShadowLayer(0f, 0f, 0f, 0);
+    }
+
+    /** Kick off the fade-out + float-up for a completion just used via a swipe-up. The word is
+     *  remembered at its key position and animated by drawAnchoredFade. */
+    private void startAnchoredFade(KeyDef key, String word) {
+        if (key == null || key.rect.isEmpty()) return;
+        RectF kr = key.rect;
+        float padH = 9f * density;
+        float chipH = Math.min(kr.height() * 0.46f, 25f * density);
+        String shown = ellipsizeWord(word, getWidth() - 6f * density - 2f * padH, sugTextPaint);
+        float chipW = sugTextPaint.measureText(shown) + 2f * padH;
+        float edge = 3f * density;
+        anchoredFadeCx = Math.max(edge + chipW / 2f, Math.min(getWidth() - edge - chipW / 2f, kr.centerX()));
+        anchoredFadeCy = kr.top + 2f * density + chipH / 2f;
+        anchoredFadeWord = word;
+        anchoredFadeStart = SystemClock.uptimeMillis();
+        postInvalidateOnAnimation();
+    }
+
+    /** Draw the fade-out + float-up for the just-used completion. Called from onDraw after
+     *  drawAnchoredCompletions. The word rises and fades over ANCHORED_FADE_MS. */
+    private void drawAnchoredFade(Canvas canvas) {
+        if (anchoredFadeWord == null) return;
+        long elapsed = SystemClock.uptimeMillis() - anchoredFadeStart;
+        if (elapsed >= ANCHORED_FADE_MS) {
+            anchoredFadeWord = null;
+            return;
+        }
+        float prog = elapsed / (float) ANCHORED_FADE_MS;
+        float padH = 9f * density;
+        Paint paint = sugTextPaint;
+        int prevAlpha = paint.getAlpha();
+        paint.setAlpha((int) ((1f - prog) * 255f));
+        paint.setShadowLayer(3f * density, 0f, 1f * density, Color.argb(150, 0, 0, 0));
+        float floatUp = -28f * density * prog;
+        float textY = anchoredFadeCy + floatUp - (paint.descent() + paint.ascent()) / 2f;
+        canvas.drawText(ellipsizeWord(anchoredFadeWord, getWidth() - 6f * density - 2f * padH, paint), anchoredFadeCx, textY, paint);
+        paint.setShadowLayer(0f, 0f, 0f, 0);
+        paint.setAlpha(prevAlpha);
+        postInvalidateOnAnimation();
+    }
+
+    /** A distinct haptic pulse signalling that a completion was just used (different from a tap). */
+    private void vibrateSuggestionUsed() {
+        if (!prefs.isVibrationEnabled()) return;
+        try {
+            android.os.Vibrator vib = (android.os.Vibrator) getContext().getSystemService(Context.VIBRATOR_SERVICE);
+            if (vib != null && vib.hasVibrator()) {
+                long[] pattern = {0, 10, 45};
+                if (android.os.Build.VERSION.SDK_INT >= 26) {
+                    vib.vibrate(android.os.VibrationEffect.createWaveform(pattern, -1));
+                } else {
+                    vib.vibrate(pattern, -1);
+                }
+                return;
+            }
+        } catch (Exception ignored) {}
+        performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK);
     }
 
     private int middleIconType = 0;
@@ -2096,10 +2203,8 @@ public class BlackBerryKeyboardView extends View {
             new KeyDef(symLabel, "", Collections.<String>emptyList(), KeyType.SYMBOLS, 1.25f),
 
             languageKeyShown()
-                ? new KeyDef("🌐", "", Collections.singletonList("😀"), KeyType.LANGUAGE, 1.0f)
-                : (emojiKeyHidden()
-                    ? makeEmojiHostKey()
-                    : new KeyDef("😀", "", Collections.<String>emptyList(), KeyType.EMOJI, 1.0f)),
+                ? new KeyDef("🌐", "", Collections.<String>emptyList(), KeyType.LANGUAGE, 1.0f)
+                : new KeyDef(isRtlScript() ? "،" : ",", "", Collections.<String>emptyList(), KeyType.CHAR, 1.0f),
             new KeyDef(spaceLabel, "", Collections.<String>emptyList(), KeyType.SPACE, 4.7f),
             new KeyDef(isHindi ? "।" : (isUrdu ? "۔" : (isBangla ? "।" : ".")), isRtlScript() ? "؟" : "?",
                     isArabic ? Arrays.asList("؟", "،", "!", "؛", ":", "…")
@@ -2180,6 +2285,9 @@ public class BlackBerryKeyboardView extends View {
         float sugEdge = getBottomRowEdgeInsetPx(w);
         float menuW = 42f * density;
         menuButtonRect.set(sugEdge, contentTopOffset, sugEdge + menuW, contentTopOffset + sugH);
+        // The emoji button sits right of the menu button: the emoji key moved up here from the
+        // bottom row, which now carries a comma (Samsung-style layout).
+        emojiButtonRect.set(sugEdge + menuW, contentTopOffset, sugEdge + 2f * menuW, contentTopOffset + sugH);
         // No voice typing in password fields: what is said would go to the speech service.
         voiceEnabled = prefs.isVoiceButtonEnabled() && !passwordFieldMode;
         if (voiceEnabled) {
@@ -2188,10 +2296,11 @@ public class BlackBerryKeyboardView extends View {
             micButtonRect.setEmpty();
         }
 
-        float remW = w - sugEdge * 2f - menuW - (voiceEnabled ? menuW : 0f);
+        float leftButtons = 2f * menuW; // menu + emoji
+        float remW = w - sugEdge * 2f - leftButtons - (voiceEnabled ? menuW : 0f);
         float thirdW = remW / 3f;
         for (int i = 0; i < 3; i++) {
-            suggestionRects[i].set(sugEdge + menuW + i * thirdW, contentTopOffset, sugEdge + menuW + (i + 1) * thirdW, contentTopOffset + sugH);
+            suggestionRects[i].set(sugEdge + leftButtons + i * thirdW, contentTopOffset, sugEdge + leftButtons + (i + 1) * thirdW, contentTopOffset + sugH);
         }
 
         boolean splitActive = isSplitKeyboardActive(w);
@@ -2369,6 +2478,13 @@ public class BlackBerryKeyboardView extends View {
 
         drawToolbarIcon(canvas, menuButtonRect);
         canvas.drawLine(menuButtonRect.right, sugTop + 5f * density, menuButtonRect.right, sugBottom - 5f * density, keyDividerPaint);
+
+        if (emojiButtonPressed) {
+            canvas.drawRect(emojiButtonRect, sugFlashPaint);
+        }
+        drawEmojiButtonIcon(canvas, emojiButtonRect);
+        canvas.drawLine(emojiButtonRect.right, sugTop + 5f * density, emojiButtonRect.right, sugBottom - 5f * density, keyDividerPaint);
+
         if (voiceEnabled) {
             long vNow = SystemClock.uptimeMillis();
             boolean voiceFading = !voiceListening && vNow - voiceStopTime < VOICE_FADE_MS;
@@ -2624,6 +2740,7 @@ public class BlackBerryKeyboardView extends View {
         // Z10 style: completions float on the upper part of their letter keys, on top of the
         // keys (drawn after all keys so they sit above them).
         drawAnchoredCompletions(canvas);
+        drawAnchoredFade(canvas);
 
         if (activePreviewKey != null) {
             drawKeyPreviewBubble(canvas, activePreviewKey);
@@ -3091,12 +3208,6 @@ public class BlackBerryKeyboardView extends View {
         textPaint.setTextAlign(prevAlign);
     }
 
-    /** The option only applies while the space-swipe language switch is on (otherwise the
-     *  language key already hosts the emoji long-press). */
-    private boolean emojiKeyHidden() {
-        return prefs.isHideEmojiKey() && prefs.isSpaceSwipeLangEnabled();
-    }
-
     /** The two keys that stand in for the emoji key: the comma key and the language key. */
     private static boolean isEmojiHost(KeyDef k) {
         return k != null && (k.emojiHost || k.type == KeyType.LANGUAGE);
@@ -3105,12 +3216,6 @@ public class BlackBerryKeyboardView extends View {
     /** Keys whose long-press opens emoji: the host keys, and the emoji key while a suggestion shows. */
     private boolean forgivingLongPress(KeyDef k) {
         return isEmojiHost(k) || (k != null && k.type == KeyType.EMOJI && emojiKeySuggestion != null);
-    }
-
-    private KeyDef makeEmojiHostKey() {
-        KeyDef k = new KeyDef(isRtlScript() ? "،" : ",", "", Collections.singletonList("😀"), KeyType.CHAR, 1.0f);
-        k.emojiHost = true;
-        return k;
     }
 
     private boolean languageKeyShown() {
@@ -3600,6 +3705,21 @@ public class BlackBerryKeyboardView extends View {
         iconStrokePaint.setStrokeWidth(prevW);
     }
 
+    /** The emoji button in the suggestion bar: a real 😀 glyph, centred in the button. */
+    private void drawEmojiButtonIcon(Canvas canvas, RectF rect) {
+        float size = 21f * scaledDensity;
+        float cx = rect.centerX();
+        float cy = rect.centerY();
+        float prevSize = mainTextPaint.getTextSize();
+        Paint.Align prevAlign = mainTextPaint.getTextAlign();
+        mainTextPaint.setTextSize(size);
+        mainTextPaint.setTextAlign(Paint.Align.CENTER);
+        float baseline = cy - (mainTextPaint.descent() + mainTextPaint.ascent()) / 2f;
+        canvas.drawText("😀", cx, baseline, mainTextPaint);
+        mainTextPaint.setTextSize(prevSize);
+        mainTextPaint.setTextAlign(prevAlign);
+    }
+
     // Reused by the icon drawing below instead of a new Path/Paint on every frame.
     private final Path iconScratchPath = new Path();
     private final Paint shiftArrowPaint = newShiftArrowPaint();
@@ -3820,6 +3940,7 @@ public class BlackBerryKeyboardView extends View {
                 touchDownSuggestionSlot = -1;
                 menuButtonPressed = false;
                 micButtonPressed = false;
+                emojiButtonPressed = false;
                 touchDownKey = null;
                 visualPressedKey = null;
                 activePreviewKey = null;
@@ -3850,6 +3971,14 @@ public class BlackBerryKeyboardView extends View {
 
                 if (menuButtonRect.contains(x, y)) {
                     menuButtonPressed = true;
+                    vibrateTap(false);
+                    soundController.playKeyClick();
+                    invalidate();
+                    return true;
+                }
+
+                if (emojiButtonRect.contains(x, y)) {
+                    emojiButtonPressed = true;
                     vibrateTap(false);
                     soundController.playKeyClick();
                     invalidate();
@@ -4026,6 +4155,7 @@ public class BlackBerryKeyboardView extends View {
                     isDragging = true;
                     menuButtonPressed = false;
                     micButtonPressed = false;
+                    emojiButtonPressed = false;
                     handler.removeCallbacks(longPressRunnable);
                     handler.removeCallbacks(repeatBackspaceRunnable);
                     handler.removeCallbacks(suggestionLongPressRunnable);
@@ -4112,12 +4242,14 @@ public class BlackBerryKeyboardView extends View {
                 KeyDef key = touchDownKey;
                 boolean wasMenuPressed = menuButtonPressed;
                 boolean wasMicPressed = micButtonPressed;
+                boolean wasEmojiPressed = emojiButtonPressed;
 
                 touchDownKey = null;
                 visualPressedKey = null;
                 activePreviewKey = null;
                 menuButtonPressed = false;
                 micButtonPressed = false;
+                emojiButtonPressed = false;
                 isDragging = false;
                 invalidate();
 
@@ -4137,6 +4269,11 @@ public class BlackBerryKeyboardView extends View {
 
                 if (wasMenuPressed && menuButtonRect.contains(x, y)) {
                     if (listener != null) listener.onToggleClipboardMenu();
+                    return true;
+                }
+
+                if (wasEmojiPressed && emojiButtonRect.contains(x, y)) {
+                    if (listener != null) listener.onToggleEmoji();
                     return true;
                 }
 
@@ -4177,7 +4314,8 @@ public class BlackBerryKeyboardView extends View {
                     if (swipedKey == null) swipedKey = touchDownKey;
                     String anchoredWord = findAnchoredWordForKey(swipedKey);
                     if (anchoredWord != null && !anchoredWord.isEmpty()) {
-                        vibrateTap(false);
+                        startAnchoredFade(swipedKey, anchoredWord);
+                        vibrateSuggestionUsed();
                         soundController.playSwipeUpSound();
                         if (listener != null) listener.onSwipeUpComplete(anchoredWord);
                         return true;

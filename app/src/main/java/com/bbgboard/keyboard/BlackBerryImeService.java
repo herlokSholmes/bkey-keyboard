@@ -2503,6 +2503,7 @@ public class BlackBerryImeService extends InputMethodService implements BlackBer
             if (undoChipShowing()) {
                 keyboardView.setToolbarIdleMode(false);
                 keyboardView.setSuggestions(Arrays.asList("", uiText("تراجع", "Undo", "Deshacer"), ""), 5);
+                keyboardView.setAnchoredSuggestions(java.util.Collections.<String>emptyList());
                 keyboardView.setEmojiKeySuggestion(null);
                 return;
             }
@@ -2515,6 +2516,7 @@ public class BlackBerryImeService extends InputMethodService implements BlackBer
 
             keyboardView.setToolbarIdleMode(false);
             keyboardView.setSuggestions(Arrays.asList("", currentOtpCode(), ""), 3);
+            keyboardView.setAnchoredSuggestions(java.util.Collections.<String>emptyList());
             keyboardView.setEmojiKeySuggestion(null);
             return;
         }
@@ -2523,18 +2525,21 @@ public class BlackBerryImeService extends InputMethodService implements BlackBer
             keyboardView.setToolbarIdleMode(false);
             keyboardView.setMiddleBlocked(!editorAcceptsScreenshot());
             keyboardView.setSuggestions(Arrays.asList("", uiText("لقطة شاشة", "Screenshot", "Captura"), ""), 2);
+            keyboardView.setAnchoredSuggestions(java.util.Collections.<String>emptyList());
             keyboardView.setEmojiKeySuggestion(null);
             return;
         }
         if (!noPasteField && !numericFieldActive && hasValidClipChip() && ctx[0].isEmpty() && chipFieldOk(chipIc)) {
             keyboardView.setToolbarIdleMode(false);
             keyboardView.setSuggestions(Arrays.asList("", clipChipDisplay(clipChipText), ""), 4);
+            keyboardView.setAnchoredSuggestions(java.util.Collections.<String>emptyList());
             keyboardView.setEmojiKeySuggestion(null);
             return;
         }
         if (numericFieldActive || noSuggestionsField) {
             keyboardView.setToolbarIdleMode(false);
             keyboardView.setSuggestions(java.util.Collections.<String>emptyList());
+            keyboardView.setAnchoredSuggestions(java.util.Collections.<String>emptyList());
             keyboardView.setEmojiKeySuggestion(null);
             return;
         }
@@ -2542,6 +2547,7 @@ public class BlackBerryImeService extends InputMethodService implements BlackBer
         if (ctx[0].isEmpty() && (ctx[1] == null || ctx[1].isEmpty())) {
             keyboardView.setToolbarIdleMode(true);
             keyboardView.setSuggestions(java.util.Collections.<String>emptyList());
+            keyboardView.setAnchoredSuggestions(java.util.Collections.<String>emptyList());
             keyboardView.setEmojiKeySuggestion(null);
             return;
         }
@@ -2570,11 +2576,15 @@ public class BlackBerryImeService extends InputMethodService implements BlackBer
             predictionExecutor.execute(() -> {
                 if (gen != predictionGen) return;
                 final List<String> suggestions = predictionEngine.getThreeSuggestions(c0, c1, c2, arabic);
+                // The ranked top-N for the on-key (Z10-style) completion display: more than the
+                // bar's three, so each letter key can show its own next-letter completion.
+                final List<String> anchored = predictionEngine.getAnchoredSuggestions(c0, c1, c2, arabic, 15);
                 uiHandler.post(() -> {
                     if (gen != predictionGen || keyboardView == null) return;
                     // Tell the view the current in-progress word so it can anchor each
                     // completion above the key of its next letter (Z10 style).
                     keyboardView.setPredictionAnchorPrefix(c0);
+                    keyboardView.setAnchoredSuggestions(casedSuggestions(anchored, c0));
                     keyboardView.setSuggestions(casedSuggestions(suggestions, c0));
                     if (!arabic) {
                         keyboardView.updateAutoCapitalization(shouldAutoCapitalizeEnglish());
