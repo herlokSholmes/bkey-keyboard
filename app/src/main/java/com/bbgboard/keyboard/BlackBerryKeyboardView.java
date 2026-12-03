@@ -1596,8 +1596,8 @@ public class BlackBerryKeyboardView extends View {
         PORTUGUESE_ALTS.put("c", "ç");
     }
 
-    // German: its own umlauts only. Ö and Ä have dedicated keys on the QWERTZ layout, so the
-    // long-presses cover O→ö, U→ü, plus ß from S (the only ß key on the QWERTY fallback layout).
+    // German: its own umlauts only. Ö, Ä and Ü have dedicated keys on the QWERTZ layout, so the
+    // long-presses (O→ö, U→ü) mainly serve the QWERTY fallback; ß from S is the only ß key.
     private static final Map<String, String> GERMAN_ALTS = new HashMap<>();
     static {
         GERMAN_ALTS.put("o", "ö");
@@ -1828,10 +1828,10 @@ public class BlackBerryKeyboardView extends View {
         return Arrays.asList(row1, row2, row3);
     }
 
-    /** German QWERTZ (DIN 21375): Z and Y are swapped against QWERTY, and the middle row ends
-     *  with dedicated Ö and Ä keys. ß gets its own key at the Z position on the bottom row;
-     *  umlauts also reach as long-presses from O and U. Digits on the top row by position, as
-     *  with AZERTY. */
+    /** German QWERTZ: Z and Y are swapped against QWERTY. The top row ends with a dedicated Ü
+     *  key and the middle row with dedicated Ö and Ä keys. There is no dedicated ß key on the
+     *  bottom row (ß is reached by long-pressing S); umlauts also reach as long-presses from O
+     *  and U. Digits on the top row by position, as with AZERTY. */
     private List<List<KeyDef>> buildGermanQwertzRows() {
         String top = "QWERTZUIOP";
         String digits = "1234567890";
@@ -1841,6 +1841,8 @@ public class BlackBerryKeyboardView extends View {
             row1.add(new KeyDef(getTypedEnglishChar(l), "",
                     latinAlts(l, Collections.singletonList(String.valueOf(digits.charAt(i))))));
         }
+        // Ü gets a dedicated key at the end of the top row.
+        row1.add(new KeyDef(getTypedEnglishChar("Ü"), "", latinAlts("Ü", Collections.<String>emptyList())));
         List<KeyDef> row2 = new ArrayList<>();
         for (char c : "ASDFGHJKL".toCharArray()) {
             String l = String.valueOf(c);
@@ -1851,8 +1853,8 @@ public class BlackBerryKeyboardView extends View {
         row2.add(new KeyDef(getTypedEnglishChar("Ä"), "", latinAlts("Ä", Collections.<String>emptyList())));
         List<KeyDef> row3 = new ArrayList<>();
         row3.add(new KeyDef("⬆", "", Collections.<String>emptyList(), KeyType.SHIFT, 1.35f));
-        // ß sits where QWERTY has Z.
-        for (char c : "ßYXCVBNM".toCharArray()) {
+        // No dedicated ß key on the bottom row; ß is reached by long-pressing S.
+        for (char c : "YXCVBNM".toCharArray()) {
             String l = String.valueOf(c);
             row3.add(new KeyDef(getTypedEnglishChar(l), "", latinAlts(l, Collections.<String>emptyList())));
         }
