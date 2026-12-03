@@ -2572,6 +2572,9 @@ public class BlackBerryImeService extends InputMethodService implements BlackBer
                 final List<String> suggestions = predictionEngine.getThreeSuggestions(c0, c1, c2, arabic);
                 uiHandler.post(() -> {
                     if (gen != predictionGen || keyboardView == null) return;
+                    // Tell the view the current in-progress word so it can anchor each
+                    // completion above the key of its next letter (Z10 style).
+                    keyboardView.setPredictionAnchorPrefix(c0);
                     keyboardView.setSuggestions(casedSuggestions(suggestions, c0));
                     if (!arabic) {
                         keyboardView.updateAutoCapitalization(shouldAutoCapitalizeEnglish());
@@ -3150,6 +3153,42 @@ public class BlackBerryImeService extends InputMethodService implements BlackBer
             keyboardPrefs.addStat("stat_saved_keys", chosen.length() + 1);
         }
         lastSuggestionWord = chosen;
+        refreshPredictions();
+    }
+
+    // --- Swipe-up completion (Z10 style) ---
+    // The view anchors each top completion above the key of its next letter; swiping up on
+    // that key completes the current word with that specific completion.
+    @Override
+    public void onSwipeUpComplete(String word) {
+        if (word == null || word.isEmpty()) return;
+        InputConnection ic = getCurrentInputConnection();
+        if (ic == null) return;
+        composer().finish();
+        String[] ctx = getTypingContext();
+        String prefix = ctx[0];
+        // Case the completion to match the typed prefix's leading case, like the bar shows it.
+        List<String> one = casedSuggestions(java.util.Collections.singletonList(word), prefix);
+        final String toCommit = (one != null && !one.isEmpty() && one.get(0) != null) ? one.get(0) : word;
+        boolean learnable = word.indexOf(' ') < 0 && containsLetter(word)
+                && !word.equals(keyboardPrefs.findShortcutExpansion(prefix));
+        if (!prefix.isEmpty()) {
+            ic.deleteSurroundingText(prefix.length(), 0);
+            ic.commitText(toCommit + " ", 1);
+            keyboardPrefs.addStat("stat_saved_keys", Math.max(0, toCommit.length() - prefix.length() + 1));
+        } else {
+            // No in-progress word: inserting a whole predicted word, so separate it from any
+            // preceding text with a space, exactly like the slot-based swipe-up does.
+            CharSequence beforeCs = textBefore(ic, 2);
+            String before = beforeCs != null ? beforeCs.toString() : "";
+            String prefixSpace = (!before.isEmpty() && !Character.isWhitespace(before.charAt(before.length() - 1))) ? " " : "";
+            ic.commitText(prefixSpace + toCommit + " ", 1);
+            keyboardPrefs.addStat("stat_saved_keys", toCommit.length() + 1);
+        }
+        if (learnable) learnInBackground(word, ctx[1], ctx[2], keyboardView.isArabic());
+        keyboardPrefs.incrementFlickWordCount();
+        keyboardPrefs.recordWord(keyboardView.getCurrentLangCode());
+        lastSuggestionWord = toCommit;
         refreshPredictions();
     }
 

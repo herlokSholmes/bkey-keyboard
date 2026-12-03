@@ -78,6 +78,9 @@ public class BlackBerryKeyboardView extends View {
 
         boolean onSwipeDownCopyPaste();
         void onSwipeUpSuggestion(int zoneIndex);
+        /** Swipe up on a letter key that has a completion anchored above it: complete the
+         *  current word with that specific completion (Z10 style). */
+        void onSwipeUpComplete(String word);
         void onEnterKey();
         void onToggleClipboardMenu();
 
@@ -276,6 +279,16 @@ public class BlackBerryKeyboardView extends View {
 
     private KeyDef touchDownKey = null;
     private KeyDef visualPressedKey = null;
+
+    // Swipe-up completion (Z10 style): each top completion is anchored above the key of its
+    // next letter, so the bar shows "Hallo" above the "l" key while "Ha" is being typed.
+    // Swiping up on that key completes the word with that completion. The prefix the service
+    // last told us about (the in-progress word) is what we use to find each completion's next
+    // letter.
+    private String predictionAnchorPrefix = "";
+    private final KeyDef[] anchorKeys = new KeyDef[3];
+    private final String[] anchorWords = new String[3];
+    private final RectF anchoredChipRect = new RectF();
 
     private KeyDef bounceKey = null;
     private long bounceStartTime = 0L;
@@ -1276,7 +1289,122 @@ public class BlackBerryKeyboardView extends View {
         }
         suggestions = padded;
         middleIconType = iconType;
+        recomputeAnchors();
         invalidate();
+    }
+
+    // --- Z10-style completion anchoring ---
+    // The in-progress word the service is predicting; used to find each completion's next
+    // letter so it can be drawn above that letter's key ("Hallo" above the "l" while "Ha"
+    // is typed). Swiping up on that key completes the word with that completion.
+    public void setPredictionAnchorPrefix(String prefix) {
+        predictionAnchorPrefix = (prefix != null) ? prefix : "";
+        recomputeAnchors();
+    }
+
+    /** Recompute, for each suggestion slot, the key of that completion's next letter (the
+     *  letter right after the typed prefix). A higher-ranked completion wins a key; a lower
+     *  one that would anchor to the same key is left unanchored. */
+    private void recomputeAnchors() {
+        for (int i = 0; i < 3; i++) {
+            anchorKeys[i] = null;
+            anchorWords[i] = null;
+        }
+        if (suggestions == null) return;
+        int plen = predictionAnchorPrefix.length();
+        KeyDef[] seen = new KeyDef[3];
+        int seenCount = 0;
+        for (int i = 0; i < suggestions.size() && i < 3; i++) {
+            String w = suggestions.get(i);
+            if (w == null || w.isEmpty() || w.length() <= plen) continue;
+            KeyDef k = findKeyByLetter(String.valueOf(w.charAt(plen)));
+            if (k == null) continue;
+            boolean dup = false;
+            for (int j = 0; j < seenCount; j++) {
+                if (seen[j] == k) { dup = true; break; }
+            }
+            if (dup) continue;
+            seen[seenCount++] = k;
+            anchorKeys[i] = k;
+            anchorWords[i] = w;
+        }
+    }
+
+    /** The letter key whose main character matches the given letter (case-insensitive). */
+    private KeyDef findKeyByLetter(String letter) {
+        if (letter == null || letter.isEmpty()) return null;
+        for (List<KeyDef> row : rows) {
+            for (KeyDef k : row) {
+                if (k.type == KeyType.CHAR && k.main != null && k.main.equalsIgnoreCase(letter)) {
+                    return k;
+                }
+            }
+        }
+        return null;
+    }
+
+    /** The completion anchored above the given key, or null if there isn't one. Matched by the
+     *  key's letter so it also works in split mode, where findKeyAt returns a duplicate object
+     *  that is not the same instance as the one in rows. */
+    private String findAnchoredWordForKey(KeyDef key) {
+        if (key == null || key.type != KeyType.CHAR || key.main == null) return null;
+        for (int i = 0; i < 3; i++) {
+            if (anchorKeys[i] != null && anchorKeys[i].main != null
+                    && anchorKeys[i].main.equalsIgnoreCase(key.main)
+                    && anchorWords[i] != null && !anchorWords[i].isEmpty()) {
+                return anchorWords[i];
+            }
+        }
+        return null;
+    }
+
+    /** True when the bar shows word completions anchored on their keys (Z10 style): word mode,
+     *  letters layout, bar not idle. In this mode the completions are drawn on the keys and the
+     *  bar's word slots stay empty. */
+    private boolean anchoredWordMode() {
+        return middleIconType == 0 && !isSymbols && !toolbarIdleMode;
+    }
+
+    /** Draw each anchored completion as a small chip on the upper part of its key, centered on
+     *  the key's letter (Z10 style). Called after the keys are drawn so the chips sit on top.
+     *  recomputeAnchors already guarantees at most one completion per key, so two completions
+     *  never share the same next letter. */
+    private void drawAnchoredCompletions(Canvas canvas) {
+        if (!anchoredWordMode()) return;
+        for (int i = 0; i < 3; i++) {
+            if (anchorKeys[i] == null) continue;
+            drawAnchoredCompletion(canvas, anchorKeys[i], anchorWords[i]);
+        }
+    }
+
+    /** Draw one completion chip on the upper part of a key, centered on the key's letter and
+     *  clamped so the chip stays on the keyboard. */
+    private void drawAnchoredCompletion(Canvas canvas, KeyDef key, String word) {
+        if (key == null || key.rect.isEmpty() || word == null || word.isEmpty()) return;
+        RectF kr = key.rect;
+        Paint textPaint = sugTextPaint;
+        float padH = 9f * density;
+        float chipH = Math.min(kr.height() * 0.46f, 25f * density);
+        float maxW = getWidth() - 6f * density;
+        String shown = ellipsizeWord(word, maxW - 2f * padH, textPaint);
+        float textW = textPaint.measureText(shown);
+        float chipW = textW + 2f * padH;
+        float edge = 3f * density;
+        float cx = Math.max(edge + chipW / 2f, Math.min(getWidth() - edge - chipW / 2f, kr.centerX()));
+        float cy = kr.top + 2f * density + chipH / 2f;
+        RectF chipRect = anchoredChipRect;
+        chipRect.set(cx - chipW / 2f, cy - chipH / 2f, cx + chipW / 2f, cy + chipH / 2f);
+        float radius = chipH / 2f;
+        shotChipFill.setStyle(Paint.Style.FILL);
+        shotChipFill.setColor(keySpecialBgPaint.getColor());
+        canvas.drawRoundRect(chipRect, radius, radius, shotChipFill);
+        shotChipStroke.setStyle(Paint.Style.STROKE);
+        shotChipStroke.setStrokeWidth(1f * density);
+        shotChipStroke.setColor(getKeyOutlineColor());
+        shotChipStroke.setAlpha(140);
+        canvas.drawRoundRect(chipRect, radius, radius, shotChipStroke);
+        float textY = cy - (textPaint.descent() + textPaint.ascent()) / 2f;
+        canvas.drawText(shown, cx, textY, textPaint);
     }
 
     private int middleIconType = 0;
@@ -2117,6 +2245,8 @@ public class BlackBerryKeyboardView extends View {
             }
             topY += rowH;
         }
+        // Key rects are fresh: re-anchor the completions to the current letter keys.
+        recomputeAnchors();
     }
 
     private static float bottomRowWeight(KeyDef k, boolean tablet) {
@@ -2258,7 +2388,9 @@ public class BlackBerryKeyboardView extends View {
 
         for (int i = 0; i < 3; i++) {
             RectF r = suggestionRects[i];
-            if (i < 2 && !toolbarIdleMode) {
+            // Slot dividers only make sense in chip mode; in word mode the completions float
+            // above their letter keys, so the vertical separators would clutter the bar.
+            if (i < 2 && !toolbarIdleMode && middleIconType != 0) {
                 canvas.drawLine(r.right, sugTop + 5f * density, r.right, sugBottom - 5f * density, keyDividerPaint);
             }
 
@@ -2293,6 +2425,10 @@ public class BlackBerryKeyboardView extends View {
                 paint.setTextAlign(Paint.Align.LEFT);
                 canvas.drawText(shown, startX + iconW + gap, textY, paint);
                 paint.setTextAlign(prevAlign);
+            } else if (anchoredWordMode()) {
+                // Z10 style: this completion is drawn on the upper part of its letter key
+                // (see drawAnchoredCompletions); the bar's word slot stays empty.
+                continue;
             } else {
                 canvas.drawText(ellipsizeWord(word, r.width() - 10f * density, paint), r.centerX(), textY, paint);
             }
@@ -2484,6 +2620,10 @@ public class BlackBerryKeyboardView extends View {
             canvas.drawText(displayLabel, dup.rect.centerX(), textY, mainTextPaint);
             mainTextPaint.setTextSize(prevSize);
         }
+
+        // Z10 style: completions float on the upper part of their letter keys, on top of the
+        // keys (drawn after all keys so they sit above them).
+        drawAnchoredCompletions(canvas);
 
         if (activePreviewKey != null) {
             drawKeyPreviewBubble(canvas, activePreviewKey);
@@ -4031,6 +4171,17 @@ public class BlackBerryKeyboardView extends View {
 
                 float swipeUpThreshold = 42f * density;
                 if (dy < -swipeUpThreshold && Math.abs(dy) > Math.abs(dx) * 1.15f) {
+                    // Z10 style: if the swiped key has a completion anchored above it, complete
+                    // the word with that completion; otherwise fall back to the slot-based pick.
+                    KeyDef swipedKey = findKeyAt(startX, startY);
+                    if (swipedKey == null) swipedKey = touchDownKey;
+                    String anchoredWord = findAnchoredWordForKey(swipedKey);
+                    if (anchoredWord != null && !anchoredWord.isEmpty()) {
+                        vibrateTap(false);
+                        soundController.playSwipeUpSound();
+                        if (listener != null) listener.onSwipeUpComplete(anchoredWord);
+                        return true;
+                    }
                     int zone = getHorizontalSuggestionZone(startX);
                     vibrateTap(false);
                     if (!(middleBlocked && zone == 1)) {
