@@ -469,7 +469,7 @@ public class KeyboardPreferences {
     }
 
     public boolean isRemoveSpaceBeforePunct() {
-        return prefs.getBoolean("remove_space_before_punct", false);
+        return prefs.getBoolean("remove_space_before_punct", true);
     }
 
     public void setRemoveSpaceBeforePunct(boolean enabled) {

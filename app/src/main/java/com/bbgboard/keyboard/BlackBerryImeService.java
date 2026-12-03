@@ -2632,10 +2632,6 @@ public class BlackBerryImeService extends InputMethodService implements BlackBer
         }
     }
 
-    // The word the user just accepted from the suggestion bar; its trailing space may be removed
-    // if the very next key is a period or comma (only when that option is on).
-    private String lastSuggestionWord = null;
-
     @Override
     public void onCharacterTyped(String text) {
         if (gifSearchFocused) {
@@ -2646,8 +2642,6 @@ public class BlackBerryImeService extends InputMethodService implements BlackBer
         clearUndo();
         InputConnection ic = getCurrentInputConnection();
         if (ic == null) return;
-        final String acceptedWord = lastSuggestionWord;
-        lastSuggestionWord = null;
         if (banglaPhoneticActive()) {
             composer().setFixedLayout(keyboardPrefs.getBanglaLayout() == 1);
             if (" ".equals(text) || "।".equals(text) || ".".equals(text)) {
@@ -2659,12 +2653,12 @@ public class BlackBerryImeService extends InputMethodService implements BlackBer
                 composer().finish();   // commitText replaces the composing region
             }
         }
-        if (acceptedWord != null && SpaceBeforePunct.isMark(text) && keyboardPrefs.isRemoveSpaceBeforePunct()
+        if (SpaceBeforePunct.isMark(text) && keyboardPrefs.isRemoveSpaceBeforePunct()
                 && !passwordFieldActive && !numericFieldActive) {
             try {
                 CharSequence sel = ic.getSelectedText(0);
                 if (sel == null || sel.length() == 0) {
-                    if (SpaceBeforePunct.canRemove(textBefore(ic, acceptedWord.length() + 3), acceptedWord)) {
+                    if (SpaceBeforePunct.canRemoveGeneral(textBefore(ic, 2))) {
                         ic.deleteSurroundingText(1, 0);
                         invalidateTextCache();
                     }
@@ -3162,7 +3156,6 @@ public class BlackBerryImeService extends InputMethodService implements BlackBer
             keyboardPrefs.recordWord(keyboardView.getCurrentLangCode());
             keyboardPrefs.addStat("stat_saved_keys", chosen.length() + 1);
         }
-        lastSuggestionWord = chosen;
         refreshPredictions();
     }
 
@@ -3198,7 +3191,6 @@ public class BlackBerryImeService extends InputMethodService implements BlackBer
         if (learnable) learnInBackground(word, ctx[1], ctx[2], keyboardView.isArabic());
         keyboardPrefs.incrementFlickWordCount();
         keyboardPrefs.recordWord(keyboardView.getCurrentLangCode());
-        lastSuggestionWord = toCommit;
         refreshPredictions();
     }
 

@@ -2206,9 +2206,9 @@ public class MainActivity extends Activity {
         ));
 
         root.addView(createSwitchTile(
-                tr("حذف المسافة قبل النقطة والفاصلة", "Remove the space before . and ,"),
+                tr("حذف المسافة قبل النقطة والفاصلة", "Remove the space before ! ? , ."),
                 tr("بعد اختيار اقتراح، تلتصق النقطة أو الفاصلة بالكلمة بدل أن تأتي بعد مسافة",
-                        "After a suggestion, a period or comma sticks to the word instead of following a space"),
+                        "! ? , and . stick to the previous word instead of following a space"),
                 prefs.isRemoveSpaceBeforePunct(),
                 checked -> prefs.setRemoveSpaceBeforePunct(checked)
         ));
